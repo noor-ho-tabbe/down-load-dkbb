@@ -1,0 +1,108 @@
+async function downloadPagesAsPDF(startPage, endPage) {
+    try {
+        // 确保jsPDF库已加载
+        if (typeof window.jspdf === 'undefined') {
+            await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+        }
+        
+        // 确保jsPDF库已正确初始化
+        if (typeof window.jspdf === 'undefined' || !window.jspdf.jsPDF) {
+            throw new Error('jsPDF库加载失败，请检查网络连接或尝试其他CDN');
+        }
+        
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF('p', 'mm', 'a4');
+        const pagePromises = [];
+        
+        for (let currentPage = startPage; currentPage <= endPage; currentPage++) {
+            const canvasElement = document.getElementById(`page_${currentPage}`);
+            if (!canvasElement) {
+                console.warn(`未找到ID为 "page_${currentPage}" 的Canvas元素`);
+                continue;
+            }
+            
+            console.log(`正在处理第${currentPage}页`);
+            
+            const pagePromise = new Promise((resolve) => {
+                // 使用PNG格式保证质量
+                const imgData = canvasElement.toDataURL('image/png');
+                
+                // 计算图片在PDF中的尺寸
+                const canvasWidth = canvasElement.width;
+                const canvasHeight = canvasElement.height;
+                const pdfPageWidth = pdf.internal.pageSize.getWidth();
+                const pdfPageHeight = pdf.internal.pageSize.getHeight();
+                
+                // 计算缩放比例
+                const widthRatio = pdfPageWidth / canvasWidth;
+                const heightRatio = pdfPageHeight / canvasHeight;
+                const ratio = Math.min(widthRatio, heightRatio);
+                
+                const imgWidth = canvasWidth * ratio;
+                const imgHeight = canvasHeight * ratio;
+                
+                // 居中图片
+                const x = (pdfPageWidth - imgWidth) / 2;
+                const y = (pdfPageHeight - imgHeight) / 2;
+                
+                // 添加新页面（第一页除外）
+                if (currentPage > startPage) {
+                    pdf.addPage();
+                }
+                
+                // 添加图片到PDF
+                pdf.addImage(imgData, 'PNG', x, y, imgWidth, imgHeight);
+                resolve();
+            });
+            
+            pagePromises.push(pagePromise);
+        }
+        
+        // 等待所有页面处理完成
+        await Promise.all(pagePromises);
+        
+        // 保存PDF
+        pdf.save(`document_pages_${startPage}-${endPage}.pdf`);
+        console.log(`PDF文件已生成并下载，包含${endPage - startPage + 1}页`);
+        
+    } catch (error) {
+        console.error('生成PDF时出错:', error);
+        alert('生成PDF失败: ' + error.message);
+    }
+}
+
+// 改进的脚本加载函数
+function loadScript(url) {
+    return new Promise((resolve, reject) => {
+        // 检查是否已加载
+        const existingScript = document.querySelector(`script[src="${url}"]`);
+        if (existingScript) {
+            if (window.jspdf) {
+                resolve();
+            } else {
+                existingScript.onload = resolve;
+                existingScript.onerror = reject;
+            }
+            return;
+        }
+        
+        const script = document.createElement('script');
+        script.src = url;
+        script.onload = () => {
+            // 给加载器一点时间初始化
+            setTimeout(() => {
+                if (window.jspdf) {
+                    resolve();
+                } else {
+                    reject(new Error('库加载但未正确初始化'));
+                }
+            }, 100);
+        };
+        script.onerror = () => reject(new Error(`无法加载脚本: ${url}`));
+        document.head.appendChild(script);
+    });
+}
+
+
+// 使用示例：
+// downloadPagesAsPDF(1, 10);
